@@ -142,76 +142,60 @@ def _call_zoedata(product_code: str, phone_number: str, user_reference: str):
 
     return ok, data
 
-def process_single_order(order_id: str):
+def process_single_order(order_id, order_data):
     """
-    Process one order: map plan -> provider codes -> call provider until success.
-    Updates Firebase order node with status/provider_response/provider_ref.
-    Returns (success:bool, message_or_response).
+    Process one order: try plan mapping + provider call.
+    Returns (ok, response) where ok=True means completed.
     """
-    orders_ref = get_orders_ref()
-    raw = orders_ref.child(order_id).get().val()
-    order_data = parse_db_val(raw)
+    try:
+        email = order_data.get("email", "")
+        network_raw = order_data.get("network", "").strip()
+        plan_raw = order_data.get("plan", "").strip()
+        phone = order_data.get("phone number", "").strip() or order_data.get("phone", "").strip()
 
-    # Skip if already processed
-    if order_data.get("status") not in (None, "", "pending"):
-        return False, f"Skipping order {order_id} (status={order_data.get('status')})"
+        # normalize
+        if ":" in plan_raw:
+            plan_raw = plan_raw.split(":")[0].strip()
+        plan_key = f"{network_raw.upper()} {plan_raw.upper()}"
 
-    network_raw = (order_data.get("network") or "").strip()
-    plan_raw = (order_data.get("plan") or "").strip()
-    phone = (order_data.get("phone number") or order_data.get("phone") or "").strip()
+        if plan_key not in PLAN_MAPPING:
+            order_data["status"] = "failed"
+            order_data["provider_response"] = f"Unknown plan {plan_key}"
+            db.child("users").child("orders").child(order_id).set(order_data)
+            return False, "unknown plan"
 
-    # Normalize plan key
-    if ":" in plan_raw:
-        plan_raw = plan_raw.split(":")[0].strip()
-    plan_key = f"{network_raw.upper()} {plan_raw.upper()}".strip()
+        mapping = PLAN_MAPPING[plan_key]
+        last_error, chosen_code, provider_response = None, None, None
 
-    if plan_key not in PLAN_MAPPING:
-        order_data["status"] = "failed"
-        order_data["provider_response"] = f"Unable to map plan: {plan_key}"
-        orders_ref.child(order_id).set(order_data)
-        return False, f"Unable to map plan: {plan_key}"
+        for opt in mapping["options"]:
+            code = opt["code"]
+            ok, resp_or_msg = _call_zoedata(code, phone, order_id)
+            if ok:
+                chosen_code, provider_response = code, resp_or_msg
+                order_data["status"] = "completed"
+                order_data["provider_product"] = chosen_code
+                order_data["provider_response"] = provider_response
+                break
+            else:
+                last_error = resp_or_msg
+                time.sleep(0.4)
 
-    mapping = PLAN_MAPPING.get(plan_key)
-    user_reference = order_id
-    last_error = None
-    success_flag = False
-    chosen_code = None
-    provider_response = None
+        if order_data.get("status") == "completed":
+            db.child("users").child("orders").child(order_id).set(order_data)
+            return True, provider_response
 
-    for opt in mapping.get("options", []):
-        code = opt.get("code")
-        ok, resp_or_msg = _call_zoedata(code, phone, user_reference)
-        if ok:
-            success_flag = True
-            chosen_code = code
-            provider_response = resp_or_msg
-            break
-        else:
-            last_error = resp_or_msg
-            # small delay between tries to avoid rapid-fire
-            time.sleep(0.4)
-
-    if success_flag:
-        order_data["status"] = "completed"
-        order_data["provider_product"] = chosen_code
-        order_data["provider_response"] = provider_response
-        # try to extract a provider reference if available
-        try:
-            if isinstance(provider_response, dict):
-                provider_ref = provider_response.get("data", {}).get("recharge_id") or \
-                               provider_response.get("data", {}).get("reference") or \
-                               provider_response.get("reference")
-                if provider_ref:
-                    order_data["provider_ref"] = provider_ref
-        except Exception:
-            pass
-        orders_ref.child(order_id).set(order_data)
-        return True, provider_response
-    else:
+        # mark failed
         order_data["status"] = "failed"
         order_data["provider_response"] = last_error
-        orders_ref.child(order_id).set(order_data)
+        db.child("users").child("orders").child(order_id).set(order_data)
         return False, last_error
+
+    except Exception as e:
+        order_data["status"] = "failed"
+        order_data["provider_response"] = str(e)
+        db.child("users").child("orders").child(order_id).set(order_data)
+        return False, str(e)
+
 
 # -------- Routes --------
 @app.route("/")
@@ -252,32 +236,39 @@ def api_approve_order(order_id):
     else:
         return jsonify({"success": False, "error": resp}), 400
 
-@app.route("/api/process_pending_orders", methods=["GET", "POST"])
-@app.route("/api/process_pending_orders")
+@app.route("/api/process_pending_orders", methods=["GET"])
 def api_process_pending_orders():
     """
-    Scan orders and process those with status=auto.
-    Skip orders with status=pending or anything else.
+    Scan orders in Firebase and process those that have status="auto".
+    No popups, no blocking — just run and update DB.
+    Can be triggered by:
+      - frontend (refresh every 5s)
+      - external ping (UptimeRobot)
     """
-    orders_ref = get_orders_ref()
+    orders_ref = db.child("users").child("orders")
     raw = orders_ref.get()
-    processed = []
-    skipped = []
+    processed, skipped = [], []
 
     if raw.each():
         for o in raw.each():
             oid = o.key()
             val = parse_db_val(o.val())
-            status = str(val.get("status", "")).lower()
+            status = val.get("status", "").lower()
 
+            # ✅ Run only if status == auto
             if status == "auto":
-                ok, resp = process_single_order(oid)
-                processed.append({"id": oid, "ok": ok, "resp": resp})
+                try:
+                    ok, resp = process_single_order(oid, val)
+                    processed.append({"id": oid, "ok": ok, "resp": resp})
+                except Exception as e:
+                    skipped.append({"id": oid, "reason": f"exception: {str(e)}"})
             else:
                 skipped.append({"id": oid, "reason": f"status={status}"})
 
     return jsonify({"processed": processed, "skipped": skipped})
 
+
 # -------- Run (dev) --------
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=True)
+
