@@ -39,6 +39,7 @@ PLAN_MAPPING = {
     # -------- MTN --------
     "MTN 500MB": {"options": [{"code": "mtn_sme2_500mb", "cost": 500}]},
     "MTN 1GB": {"options": [{"code": "mtn_sme_1gb", "cost": 750}, {"code": "mtn_sme2_1gb", "cost": 750}]},
+    "MTN 1GB (3 DAYS)": {"options": [{"code": "mtn_1gb_weekly", "cost": 600}]},  # new
     "MTN 2GB": {"options": [{"code": "mtn_sme_2gb", "cost": 1500}, {"code": "mtn_sme2_2gb", "cost": 1500}]},
     "MTN 3GB": {"options": [{"code": "mtn_sme_3gb", "cost": 1700}, {"code": "mtn_sme2_3gb", "cost": 1700}]},
     "MTN 5GB": {"options": [{"code": "mtn_sme_5gb", "cost": 2300}, {"code": "mtn_sme2_5gb", "cost": 2300}]},
@@ -55,15 +56,21 @@ PLAN_MAPPING = {
 
     # -------- AIRTEL --------
     "AIRTEL 750MB": {"options": [{"code": "airtel_gifting_750mb_14days", "cost": 650}]},
+    "AIRTEL 1GB": {"options": [{"code": "airtel_1gb7days", "cost": 850}]},  # new
+    "AIRTEL 1GB (1 DAY)": {"options": [{"code": "airtel_binge_1gb1day", "cost": 600}]},  # new
     "AIRTEL 1.5GB": {"options": [{"code": "airtel_gifting_1_5gb_30days", "cost": 1200}]},
+    "AIRTEL 1.5GB (2 DAYS)": {"options": [{"code": "airtel_1_5gb2days", "cost": 700}]},  # new
     "AIRTEL 2GB": {"options": [{"code": "airtel_2gb30days", "cost": 1600}]},
     "AIRTEL 3GB": {"options": [{"code": "airtel_3gb30days", "cost": 2100}]},
     "AIRTEL 4GB": {"options": [{"code": "airtel_4gb30days", "cost": 2600}]},
     "AIRTEL 5GB (2 DAYS)": {"options": [{"code": "airtel_5gb2days", "cost": 1600}]},
+    "AIRTEL 5GB (7 DAYS)": {"options": [{"code": "airtel_5gb7days", "cost": 1700}]},  # new
     "AIRTEL 6GB (7 DAYS)": {"options": [{"code": "airtel_6gb_7days", "cost": 2600}]},
     "AIRTEL 6GB (30 DAYS)": {"options": [{"code": "airtel_gifting_6gb_30days", "cost": 2700}]},
     "AIRTEL 7GB (7 DAYS)": {"options": [{"code": "airtel_7gb_7days", "cost": 2200}]},
     "AIRTEL 10GB": {"options": [{"code": "airtel_10gb30days", "cost": 4000}]},
+    "AIRTEL 300MB (2 DAYS)": {"options": [{"code": "airtel_300mb_2days", "cost": 230}]},  # new
+    "AIRTEL 150MB (1 DAY)": {"options": [{"code": "airtel_150mb_1day", "cost": 100}]},  # new
 
     # -------- 9MOBILE --------
     "9MOBILE 500MB": {"options": [{"code": "9mobile_gifting_500mb_30days", "cost": 650}]},
@@ -271,4 +278,5 @@ def api_process_pending_orders():
 # -------- Run (dev) --------
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=True)
+
 
